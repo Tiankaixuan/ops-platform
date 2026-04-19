@@ -1,0 +1,684 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>统一监控与告警治理平台</title>
+    <link rel="stylesheet" href="https://unpkg.com/element-plus@2.5.6/dist/index.css">
+    <script src="https://unpkg.com/vue@3.4.15/dist/vue.global.prod.js"></script>
+    <script src="https://unpkg.com/element-plus@2.5.6/dist/index.full.min.js"></script>
+    <script src="https://unpkg.com/@element-plus/icons-vue@2.3.1/dist/index.iife.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/echarts@5.4.3/dist/echarts.min.js"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #f0f2f5; }
+        .layout { min-height: 100vh; }
+        .sidebar { width: 220px; background: #001529; color: #fff; position: fixed; top: 0; left: 0; bottom: 0; z-index: 100; transition: width 0.3s; }
+        .sidebar .logo { height: 60px; display: flex; align-items: center; justify-content: center; border-bottom: 1px solid #002140; padding: 0 16px; }
+        .sidebar .logo h2 { color: #fff; font-size: 16px; font-weight: 600; white-space: nowrap; }
+        .sidebar .logo .icon { font-size: 24px; margin-right: 8px; }
+        .sidebar-menu { border: none !important; background: transparent !important; }
+        .sidebar-menu .el-menu-item { color: #ffffffb3; }
+        .sidebar-menu .el-menu-item:hover, .sidebar-menu .el-menu-item.is-active { background: #1890ff !important; color: #fff !important; }
+        .sidebar-menu .el-sub-menu__title { color: #ffffffb3 !important; }
+        .main-content { margin-left: 220px; min-height: 100vh; }
+        .topbar { height: 60px; background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,0.08); display: flex; align-items: center; justify-content: space-between; padding: 0 24px; position: sticky; top: 0; z-index: 50; }
+        .topbar .title { font-size: 18px; font-weight: 600; color: #001529; }
+        .topbar .time { color: #666; font-size: 14px; }
+        .page-content { padding: 24px; }
+        .stat-cards { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-bottom: 24px; }
+        .stat-card { background: #fff; border-radius: 8px; padding: 20px; box-shadow: 0 1px 3px rgba(0,0,0,0.06); }
+        .stat-card .label { color: #666; font-size: 14px; margin-bottom: 8px; }
+        .stat-card .value { font-size: 28px; font-weight: 700; color: #001529; }
+        .stat-card .value.danger { color: #f5222d; }
+        .stat-card .value.warning { color: #faad14; }
+        .stat-card .value.success { color: #52c41a; }
+        .stat-card .icon-wrap { float: right; width: 48px; height: 48px; border-radius: 8px; display: flex; align-items: center; justify-content: center; font-size: 24px; }
+        .stat-card .icon-wrap.blue { background: #e6f7ff; color: #1890ff; }
+        .stat-card .icon-wrap.red { background: #fff1f0; color: #f5222d; }
+        .stat-card .icon-wrap.orange { background: #fff7e6; color: #fa8c16; }
+        .stat-card .icon-wrap.green { background: #f6ffed; color: #52c41a; }
+        .chart-row { display: grid; grid-template-columns: 2fr 1fr; gap: 16px; margin-bottom: 24px; }
+        .chart-box { background: #fff; border-radius: 8px; padding: 20px; box-shadow: 0 1px 3px rgba(0,0,0,0.06); }
+        .chart-box h3 { margin-bottom: 16px; font-size: 16px; color: #001529; }
+        .content-card { background: #fff; border-radius: 8px; padding: 20px; box-shadow: 0 1px 3px rgba(0,0,0,0.06); margin-bottom: 24px; }
+        .content-card h3 { margin-bottom: 16px; font-size: 16px; color: #001529; display: flex; align-items: center; justify-content: space-between; }
+        .severity-tag { display: inline-block; padding: 2px 8px; border-radius: 4px; font-size: 12px; font-weight: 600; }
+        .severity-tag.critical { background: #fff1f0; color: #f5222d; }
+        .severity-tag.warning { background: #fff7e6; color: #fa8c16; }
+        .severity-tag.info { background: #e6f7ff; color: #1890ff; }
+        .status-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; }
+        .status-dot.open { background: #f5222d; }
+        .status-dot.acknowledged { background: #faad14; }
+        .status-dot.resolved { background: #52c41a; }
+        .empty-state { text-align: center; padding: 60px 0; color: #999; }
+        .empty-state .icon { font-size: 48px; margin-bottom: 16px; }
+        @media (max-width: 1200px) { .stat-cards { grid-template-columns: repeat(2, 1fr); } .chart-row { grid-template-columns: 1fr; } }
+        @media (max-width: 768px) { .sidebar { width: 64px; } .sidebar .logo h2 { display: none; } .main-content { margin-left: 64px; } .stat-cards { grid-template-columns: 1fr; } }
+    </style>
+</head>
+<body>
+<div id="app">
+    <div class="layout">
+        <!-- Sidebar -->
+        <aside class="sidebar">
+            <div class="logo">
+                <span class="icon">🛡️</span>
+                <h2>运维治理平台</h2>
+            </div>
+            <el-menu :default-active="currentPage" class="sidebar-menu" @select="handleMenuSelect">
+                <el-menu-item index="dashboard">
+                    <span>📊 总览仪表盘</span>
+                </el-menu-item>
+                <el-menu-item index="incidents">
+                    <span>🔔 告警与事件</span>
+                </el-menu-item>
+                <el-menu-item index="assets">
+                    <span>🖥️ 资产管理</span>
+                </el-menu-item>
+                <el-menu-item index="runbooks">
+                    <span>📋 自动化策略</span>
+                </el-menu-item>
+                <el-menu-item index="logs">
+                    <span>📝 操作日志</span>
+                </el-menu-item>
+            </el-menu>
+        </aside>
+
+        <!-- Main -->
+        <div class="main-content">
+            <!-- Topbar -->
+            <header class="topbar">
+                <span class="title">{{ pageTitle }}</span>
+                <span class="time">{{ currentTime }}</span>
+            </header>
+
+            <div class="page-content">
+                <!-- Dashboard -->
+                <div v-if="currentPage === 'dashboard'">
+                    <div class="stat-cards">
+                        <div class="stat-card">
+                            <div class="icon-wrap blue">🖥️</div>
+                            <div class="label">监控资产总数</div>
+                            <div class="value">{{ stats.total_assets }}</div>
+                            <div style="color:#999;font-size:12px;margin-top:4px">在线: {{ stats.active_assets }}</div>
+                        </div>
+                        <div class="stat-card">
+                            <div class="icon-wrap red">🔴</div>
+                            <div class="label">活跃告警</div>
+                            <div class="value danger">{{ stats.open_incidents }}</div>
+                            <div style="color:#999;font-size:12px;margin-top:4px">严重: {{ stats.critical_incidents }}</div>
+                        </div>
+                        <div class="stat-card">
+                            <div class="icon-wrap orange">⚡</div>
+                            <div class="label">今日告警数</div>
+                            <div class="value warning">{{ stats.today_alerts }}</div>
+                            <div style="color:#999;font-size:12px;margin-top:4px">未处理: {{ stats.unhandled_events }}</div>
+                        </div>
+                        <div class="stat-card">
+                            <div class="icon-wrap green">✅</div>
+                            <div class="label">Runbook 执行</div>
+                            <div class="value success">{{ stats.runbooks_executed_today }}</div>
+                            <div style="color:#999;font-size:12px;margin-top:4px">成功率: {{ stats.success_rate }}%</div>
+                        </div>
+                    </div>
+
+                    <div class="chart-row">
+                        <div class="chart-box">
+                            <h3>告警趋势 (近7天)</h3>
+                            <div id="trendChart" style="height:280px"></div>
+                        </div>
+                        <div class="chart-box">
+                            <h3>严重程度分布</h3>
+                            <div id="severityChart" style="height:280px"></div>
+                        </div>
+                    </div>
+
+                    <div class="content-card">
+                        <h3>最新告警 <el-button size="small" @click="loadEvents">刷新</el-button></h3>
+                        <el-table :data="recentEvents" stripe size="small" max-height="300">
+                            <el-table-column prop="event_name" label="告警名称" min-width="150" />
+                            <el-table-column prop="severity" label="级别" width="100">
+                                <template #default="{ row }">
+                                    <span class="severity-tag" :class="row.severity">{{ row.severity }}</span>
+                                </template>
+                            </el-table-column>
+                            <el-table-column prop="device" label="设备" width="140" />
+                            <el-table-column prop="status" label="状态" width="100">
+                                <template #default="{ row }">
+                                    <span class="status-dot" :class="row.status"></span>{{ row.status }}
+                                </template>
+                            </el-table-column>
+                            <el-table-column prop="first_seen" label="触发时间" width="180">
+                                <template #default="{ row }">{{ formatTime(row.first_seen) }}</template>
+                            </el-table-column>
+                        </el-table>
+                    </div>
+                </div>
+
+                <!-- Incidents Page -->
+                <div v-if="currentPage === 'incidents'">
+                    <div class="content-card">
+                        <h3>
+                            告警事件列表
+                            <div>
+                                <el-select v-model="eventFilter.severity" placeholder="级别" clearable size="small" style="width:120px;margin-right:8px" @change="loadEvents">
+                                    <el-option label="critical" value="critical" />
+                                    <el-option label="warning" value="warning" />
+                                    <el-option label="info" value="info" />
+                                </el-select>
+                                <el-select v-model="eventFilter.status" placeholder="状态" clearable size="small" style="width:120px;margin-right:8px" @change="loadEvents">
+                                    <el-option label="firing" value="firing" />
+                                    <el-option label="resolved" value="resolved" />
+                                </el-select>
+                                <el-button size="small" type="primary" @click="loadEvents">查询</el-button>
+                            </div>
+                        </h3>
+                        <el-table :data="events" stripe v-loading="loading">
+                            <el-table-column prop="event_name" label="事件名称" min-width="160" />
+                            <el-table-column prop="alert_class" label="分类" width="100" />
+                            <el-table-column prop="severity" label="级别" width="100">
+                                <template #default="{ row }">
+                                    <span class="severity-tag" :class="row.severity">{{ row.severity }}</span>
+                                </template>
+                            </el-table-column>
+                            <el-table-column prop="device" label="设备" width="140" />
+                            <el-table-column prop="service" label="服务" width="120" />
+                            <el-table-column prop="status" label="状态" width="100">
+                                <template #default="{ row }">
+                                    <span class="status-dot" :class="row.status"></span>{{ row.status }}
+                                </template>
+                            </el-table-column>
+                            <el-table-column prop="first_seen" label="首次触发" width="170">
+                                <template #default="{ row }">{{ formatTime(row.first_seen) }}</template>
+                            </el-table-column>
+                            <el-table-column prop="last_seen" label="最近更新" width="170">
+                                <template #default="{ row }">{{ formatTime(row.last_seen) }}</template>
+                            </el-table-column>
+                        </el-table>
+                        <div style="margin-top:16px;text-align:right">
+                            <el-pagination background layout="prev, pager, next" :total="eventTotal" :page-size="20" :current-page="eventPage" @current-change="p => { eventPage = p; loadEvents(); }" />
+                        </div>
+                    </div>
+
+                    <div class="content-card">
+                        <h3>
+                            Incident 列表
+                            <el-button size="small" @click="loadIncidents">刷新</el-button>
+                        </h3>
+                        <el-table :data="incidents" stripe v-loading="loading">
+                            <el-table-column prop="incident_no" label="编号" width="200" />
+                            <el-table-column prop="title" label="标题" min-width="250" />
+                            <el-table-column prop="root_ci" label="根因设备" width="140" />
+                            <el-table-column prop="severity" label="级别" width="100">
+                                <template #default="{ row }">
+                                    <span class="severity-tag" :class="row.severity">{{ row.severity }}</span>
+                                </template>
+                            </el-table-column>
+                            <el-table-column prop="status" label="状态" width="120">
+                                <template #default="{ row }">
+                                    <span class="status-dot" :class="row.status"></span>{{ row.status }}
+                                </template>
+                            </el-table-column>
+                            <el-table-column prop="event_count" label="事件数" width="80" />
+                            <el-table-column prop="first_seen" label="首次发现" width="170">
+                                <template #default="{ row }">{{ formatTime(row.first_seen) }}</template>
+                            </el-table-column>
+                            <el-table-column label="操作" width="160" fixed="right">
+                                <template #default="{ row }">
+                                    <el-button size="small" type="warning" v-if="row.status === 'open'" @click="ackIncident(row.id)">确认</el-button>
+                                    <el-button size="small" type="success" v-if="row.status !== 'resolved'" @click="resolveIncident(row.id)">关闭</el-button>
+                                </template>
+                            </el-table-column>
+                        </el-table>
+                        <div style="margin-top:16px;text-align:right">
+                            <el-pagination background layout="prev, pager, next" :total="incidentTotal" :page-size="20" :current-page="incidentPage" @current-change="p => { incidentPage = p; loadIncidents(); }" />
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Assets Page -->
+                <div v-if="currentPage === 'assets'">
+                    <div class="content-card">
+                        <h3>
+                            资产管理
+                            <div>
+                                <el-button size="small" type="primary" @click="showAddAsset = true">新增资产</el-button>
+                                <el-button size="small" @click="syncNetBox">同步 NetBox</el-button>
+                                <el-button size="small" @click="generateSD">生成 file_sd</el-button>
+                            </div>
+                        </h3>
+                        <el-table :data="assets" stripe v-loading="loading">
+                            <el-table-column prop="device_name" label="主机名" min-width="160" />
+                            <el-table-column prop="primary_ip" label="IP 地址" width="140" />
+                            <el-table-column prop="site" label="站点" width="100" />
+                            <el-table-column prop="rack" label="机柜" width="80" />
+                            <el-table-column prop="service" label="服务" width="120" />
+                            <el-table-column prop="status" label="状态" width="100">
+                                <template #default="{ row }">
+                                    <el-tag :type="row.status === 'active' ? 'success' : 'info'" size="small">{{ row.status }}</el-tag>
+                                </template>
+                            </el-table-column>
+                            <el-table-column prop="criticality" label="优先级" width="80" />
+                            <el-table-column prop="owner" label="负责人" width="100" />
+                            <el-table-column label="监控" width="80">
+                                <template #default="{ row }">
+                                    <el-tag :type="row.monitoring_enabled ? 'success' : 'info'" size="small">{{ row.monitoring_enabled ? '开启' : '关闭' }}</el-tag>
+                                </template>
+                            </el-table-column>
+                        </el-table>
+                        <div style="margin-top:16px;text-align:right">
+                            <el-pagination background layout="prev, pager, next" :total="assetTotal" :page-size="20" :current-page="assetPage" @current-change="p => { assetPage = p; loadAssets(); }" />
+                        </div>
+                    </div>
+
+                    <!-- Add Asset Dialog -->
+                    <el-dialog v-model="showAddAsset" title="新增资产" width="500px">
+                        <el-form :model="newAsset" label-width="100px">
+                            <el-form-item label="主机名" required><el-input v-model="newAsset.device_name" /></el-form-item>
+                            <el-form-item label="IP 地址"><el-input v-model="newAsset.primary_ip" /></el-form-item>
+                            <el-form-item label="站点"><el-input v-model="newAsset.site" /></el-form-item>
+                            <el-form-item label="机柜"><el-input v-model="newAsset.rack" /></el-form-item>
+                            <el-form-item label="服务"><el-input v-model="newAsset.service" /></el-form-item>
+                            <el-form-item label="优先级">
+                                <el-select v-model="newAsset.criticality">
+                                    <el-option label="P1" value="P1" />
+                                    <el-option label="P2" value="P2" />
+                                    <el-option label="P3" value="P3" />
+                                </el-select>
+                            </el-form-item>
+                            <el-form-item label="负责人"><el-input v-model="newAsset.owner" /></el-form-item>
+                        </el-form>
+                        <template #footer>
+                            <el-button @click="showAddAsset = false">取消</el-button>
+                            <el-button type="primary" @click="addAsset">确定</el-button>
+                        </template>
+                    </el-dialog>
+                </div>
+
+                <!-- Runbooks Page -->
+                <div v-if="currentPage === 'runbooks'">
+                    <div class="content-card">
+                        <h3>Runbook 策略列表 <el-button size="small" @click="loadRunbooks">刷新</el-button></h3>
+                        <el-table :data="runbooks" stripe v-loading="loading">
+                            <el-table-column prop="id" label="ID" width="60" />
+                            <el-table-column prop="name" label="名称" width="150" />
+                            <el-table-column prop="description" label="描述" min-width="200" />
+                            <el-table-column prop="trigger_class" label="触发类型" width="120" />
+                            <el-table-column prop="script_path" label="脚本路径" min-width="200" />
+                            <el-table-column label="自动执行" width="90">
+                                <template #default="{ row }">
+                                    <el-tag :type="row.auto_enabled ? 'success' : 'info'" size="small">{{ row.auto_enabled ? '是' : '否' }}</el-tag>
+                                </template>
+                            </el-table-column>
+                            <el-table-column label="需审批" width="80">
+                                <template #default="{ row }">{{ row.approval_required ? '是' : '否' }}</template>
+                            </el-table-column>
+                            <el-table-column prop="cooldown_sec" label="冷却(s)" width="90" />
+                            <el-table-column label="操作" width="120" fixed="right">
+                                <template #default="{ row }">
+                                    <el-button size="small" type="primary" @click="executeRunbook(row.id)">执行</el-button>
+                                </template>
+                            </el-table-column>
+                        </el-table>
+                    </div>
+
+                    <div class="content-card">
+                        <h3>执行历史 <el-button size="small" @click="loadExecutions">刷新</el-button></h3>
+                        <el-table :data="executions" stripe v-loading="loading" max-height="400">
+                            <el-table-column prop="id" label="ID" width="60" />
+                            <el-table-column prop="runbook_id" label="Runbook" width="100" />
+                            <el-table-column prop="incident_id" label="Incident" width="100" />
+                            <el-table-column prop="executor" label="执行者" width="100" />
+                            <el-table-column prop="result" label="结果" width="100">
+                                <template #default="{ row }">
+                                    <el-tag :type="row.result === 'success' ? 'success' : row.result === 'failed' ? 'danger' : 'warning'" size="small">{{ row.result }}</el-tag>
+                                </template>
+                            </el-table-column>
+                            <el-table-column prop="exit_code" label="退出码" width="80" />
+                            <el-table-column prop="duration_ms" label="耗时(ms)" width="100" />
+                            <el-table-column prop="started_at" label="开始时间" width="170">
+                                <template #default="{ row }">{{ formatTime(row.started_at) }}</template>
+                            </el-table-column>
+                            <el-table-column label="输出" width="80">
+                                <template #default="{ row }">
+                                    <el-button size="small" text @click="showExecutionOutput(row)">查看</el-button>
+                                </template>
+                            </el-table-column>
+                        </el-table>
+                        <div style="margin-top:16px;text-align:right">
+                            <el-pagination background layout="prev, pager, next" :total="executionTotal" :page-size="20" :current-page="executionPage" @current-change="p => { executionPage = p; loadExecutions(); }" />
+                        </div>
+                    </div>
+
+                    <!-- Execution Output Dialog -->
+                    <el-dialog v-model="showOutputDialog" title="脚本执行输出" width="700px">
+                        <div v-if="currentExecution">
+                            <p><b>结果:</b> {{ currentExecution.result }} | <b>退出码:</b> {{ currentExecution.exit_code }} | <b>耗时:</b> {{ currentExecution.duration_ms }}ms</p>
+                            <h4 style="margin:12px 0 4px">stdout:</h4>
+                            <pre style="background:#1e1e1e;color:#d4d4d4;padding:12px;border-radius:4px;max-height:200px;overflow:auto;font-size:13px">{{ currentExecution.stdout || '(empty)' }}</pre>
+                            <h4 style="margin:12px 0 4px">stderr:</h4>
+                            <pre style="background:#1e1e1e;color:#f48771;padding:12px;border-radius:4px;max-height:200px;overflow:auto;font-size:13px">{{ currentExecution.stderr || '(empty)' }}</pre>
+                        </div>
+                    </el-dialog>
+                </div>
+
+                <!-- Logs Page -->
+                <div v-if="currentPage === 'logs'">
+                    <div class="content-card">
+                        <h3>操作审计日志 <el-button size="small" @click="loadLogs">刷新</el-button></h3>
+                        <el-table :data="logs" stripe v-loading="loading">
+                            <el-table-column prop="id" label="ID" width="60" />
+                            <el-table-column prop="source_type" label="来源" width="100" />
+                            <el-table-column prop="action" label="操作" min-width="200" />
+                            <el-table-column prop="execution_status" label="状态" width="100">
+                                <template #default="{ row }">
+                                    <el-tag :type="row.execution_status === 'success' ? 'success' : 'danger'" size="small">{{ row.execution_status }}</el-tag>
+                                </template>
+                            </el-table-column>
+                            <el-table-column prop="executed_at" label="执行时间" width="170">
+                                <template #default="{ row }">{{ formatTime(row.executed_at) }}</template>
+                            </el-table-column>
+                            <el-table-column label="详情" width="80">
+                                <template #default="{ row }">
+                                    <el-popover placement="left" :width="400" trigger="click">
+                                        <template #reference><el-button size="small" text>查看</el-button></template>
+                                        <pre style="max-height:300px;overflow:auto;font-size:12px;white-space:pre-wrap">{{ row.output_detail }}</pre>
+                                    </el-popover>
+                                </template>
+                            </el-table-column>
+                        </el-table>
+                        <div style="margin-top:16px;text-align:right">
+                            <el-pagination background layout="prev, pager, next" :total="logTotal" :page-size="20" :current-page="logPage" @current-change="p => { logPage = p; loadLogs(); }" />
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+const { createApp, ref, onMounted, onUnmounted, computed, watch, nextTick } = Vue;
+const API = window.location.origin.includes(':8080') ? 'http://localhost:8000' : '';
+
+const app = createApp({
+    setup() {
+        const currentPage = ref('dashboard');
+        const loading = ref(false);
+        const currentTime = ref('');
+        let timer;
+
+        // Stats
+        const stats = ref({ total_assets: 0, active_assets: 0, open_incidents: 0, critical_incidents: 0, today_alerts: 0, unhandled_events: 0, runbooks_executed_today: 0, success_rate: 0 });
+        const trendData = ref([]);
+        const severityData = ref([]);
+
+        // Events
+        const events = ref([]);
+        const recentEvents = ref([]);
+        const eventTotal = ref(0);
+        const eventPage = ref(1);
+        const eventFilter = ref({ severity: null, status: null });
+
+        // Incidents
+        const incidents = ref([]);
+        const incidentTotal = ref(0);
+        const incidentPage = ref(1);
+
+        // Assets
+        const assets = ref([]);
+        const assetTotal = ref(0);
+        const assetPage = ref(1);
+        const showAddAsset = ref(false);
+        const newAsset = ref({ device_name: '', primary_ip: '', site: 'lab-01', rack: '', service: '', criticality: 'P2', owner: '' });
+
+        // Runbooks
+        const runbooks = ref([]);
+        const executions = ref([]);
+        const executionTotal = ref(0);
+        const executionPage = ref(1);
+        const showOutputDialog = ref(false);
+        const currentExecution = ref(null);
+
+        // Logs
+        const logs = ref([]);
+        const logTotal = ref(0);
+        const logPage = ref(1);
+
+        const pageTitle = computed(() => ({
+            dashboard: '总览仪表盘',
+            incidents: '告警与事件中心',
+            assets: '资产管理',
+            runbooks: '自动化策略配置',
+            logs: '操作日志与审计',
+        })[currentPage.value] || '');
+
+        const formatTime = (t) => t ? new Date(t).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' }) : '-';
+
+        const api = async (url, opts = {}) => {
+            const res = await fetch(`${API}${url}`, {
+                headers: { 'Content-Type': 'application/json', ...opts.headers },
+                ...opts,
+            });
+            if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
+            return res.json();
+        };
+
+        const loadStats = async () => {
+            try { stats.value = await api('/api/v1/dashboard/stats'); } catch (e) { console.error(e); }
+        };
+
+        const loadTrend = async () => {
+            try {
+                trendData.value = await api('/api/v1/dashboard/incident-trend?days=7');
+                renderTrendChart();
+            } catch (e) { console.error(e); }
+        };
+
+        const loadSeverityDist = async () => {
+            try {
+                severityData.value = await api('/api/v1/dashboard/severity-distribution');
+                renderSeverityChart();
+            } catch (e) { console.error(e); }
+        };
+
+        let trendChart, severityChart;
+
+        const renderTrendChart = () => {
+            const el = document.getElementById('trendChart');
+            if (!el) return;
+            if (!trendChart) trendChart = echarts.init(el);
+            trendChart.setOption({
+                tooltip: { trigger: 'axis' },
+                xAxis: { type: 'category', data: trendData.value.map(d => d.date) },
+                yAxis: { type: 'value', minInterval: 1 },
+                series: [{ type: 'line', data: trendData.value.map(d => d.count), smooth: true, areaStyle: { opacity: 0.3 }, itemStyle: { color: '#1890ff' } }],
+                grid: { left: 40, right: 20, top: 20, bottom: 30 },
+            });
+        };
+
+        const renderSeverityChart = () => {
+            const el = document.getElementById('severityChart');
+            if (!el) return;
+            if (!severityChart) severityChart = echarts.init(el);
+            const colors = { critical: '#f5222d', warning: '#faad14', info: '#1890ff' };
+            severityChart.setOption({
+                tooltip: { trigger: 'item' },
+                series: [{
+                    type: 'pie', radius: ['40%', '70%'],
+                    data: severityData.value.map(d => ({
+                        name: d.severity, value: d.count,
+                        itemStyle: { color: colors[d.severity] || '#999' }
+                    })),
+                    label: { show: true, formatter: '{b}: {c}' },
+                }],
+            });
+        };
+
+        const loadEvents = async () => {
+            loading.value = true;
+            try {
+                let url = `/api/v1/alerts?page=${eventPage.value}&page_size=20`;
+                if (eventFilter.value.severity) url += `&severity=${eventFilter.value.severity}`;
+                if (eventFilter.value.status) url += `&status=${eventFilter.value.status}`;
+                const data = await api(url);
+                events.value = data.items;
+                eventTotal.value = data.total;
+                if (eventPage.value === 1) recentEvents.value = data.items.slice(0, 5);
+            } catch (e) { console.error(e); }
+            loading.value = false;
+        };
+
+        const loadIncidents = async () => {
+            loading.value = true;
+            try {
+                const data = await api(`/api/v1/incidents?page=${incidentPage.value}&page_size=20`);
+                incidents.value = data.items;
+                incidentTotal.value = data.total;
+            } catch (e) { console.error(e); }
+            loading.value = false;
+        };
+
+        const ackIncident = async (id) => {
+            try {
+                await api(`/api/v1/incidents/${id}/ack`, { method: 'POST', body: JSON.stringify({ acknowledged_by: 'operator' }) });
+                ElMessage.success('已确认');
+                loadIncidents();
+            } catch (e) { ElMessage.error('操作失败'); }
+        };
+
+        const resolveIncident = async (id) => {
+            try {
+                await api(`/api/v1/incidents/${id}/resolve`, { method: 'POST', body: JSON.stringify({ resolution_note: '手动关闭' }) });
+                ElMessage.success('已关闭');
+                loadIncidents();
+            } catch (e) { ElMessage.error('操作失败'); }
+        };
+
+        const loadAssets = async () => {
+            loading.value = true;
+            try {
+                const data = await api(`/api/v1/assets?page=${assetPage.value}&page_size=20`);
+                assets.value = data.items;
+                assetTotal.value = data.total;
+            } catch (e) { console.error(e); }
+            loading.value = false;
+        };
+
+        const addAsset = async () => {
+            try {
+                await api('/api/v1/assets', { method: 'POST', body: JSON.stringify(newAsset.value) });
+                ElMessage.success('资产已添加');
+                showAddAsset.value = false;
+                newAsset.value = { device_name: '', primary_ip: '', site: 'lab-01', rack: '', service: '', criticality: 'P2', owner: '' };
+                loadAssets();
+            } catch (e) { ElMessage.error('添加失败'); }
+        };
+
+        const syncNetBox = async () => {
+            try {
+                const res = await api('/api/v1/sync/netbox', { method: 'POST' });
+                ElMessage.success(`同步完成: ${JSON.stringify(res.synced)}`);
+                loadAssets();
+            } catch (e) { ElMessage.error('同步失败'); }
+        };
+
+        const generateSD = async () => {
+            try {
+                const res = await api('/api/v1/sync/generate-sd', { method: 'POST' });
+                ElMessage.success(`file_sd 已生成: ${res.targets_generated} 个目标`);
+            } catch (e) { ElMessage.error('生成失败'); }
+        };
+
+        const loadRunbooks = async () => {
+            loading.value = true;
+            try { runbooks.value = await api('/api/v1/runbooks'); } catch (e) { console.error(e); }
+            loading.value = false;
+        };
+
+        const executeRunbook = async (id) => {
+            try {
+                const res = await api(`/api/v1/runbooks/${id}/execute`, { method: 'POST', body: JSON.stringify({ executor: 'operator' }) });
+                ElMessage.success(`执行结果: ${res.result}`);
+                loadExecutions();
+            } catch (e) { ElMessage.error('执行失败'); }
+        };
+
+        const loadExecutions = async () => {
+            loading.value = true;
+            try {
+                const data = await api(`/api/v1/runbooks/executions?page=${executionPage.value}&page_size=20`);
+                executions.value = data.items;
+                executionTotal.value = data.total;
+            } catch (e) { console.error(e); }
+            loading.value = false;
+        };
+
+        const showExecutionOutput = (row) => {
+            currentExecution.value = row;
+            showOutputDialog.value = true;
+        };
+
+        const loadLogs = async () => {
+            loading.value = true;
+            try {
+                const data = await api(`/api/v1/logs?page=${logPage.value}&page_size=20`);
+                logs.value = data.items;
+                logTotal.value = data.total;
+            } catch (e) { console.error(e); }
+            loading.value = false;
+        };
+
+        const handleMenuSelect = (key) => {
+            currentPage.value = key;
+            if (key === 'dashboard') { loadStats(); loadTrend(); loadSeverityDist(); loadEvents(); }
+            if (key === 'incidents') { loadEvents(); loadIncidents(); }
+            if (key === 'assets') loadAssets();
+            if (key === 'runbooks') { loadRunbooks(); loadExecutions(); }
+            if (key === 'logs') loadLogs();
+        };
+
+        const updateTime = () => {
+            currentTime.value = new Date().toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' });
+        };
+
+        onMounted(() => {
+            loadStats();
+            loadTrend();
+            loadSeverityDist();
+            loadEvents();
+            updateTime();
+            timer = setInterval(updateTime, 1000);
+            window.addEventListener('resize', () => {
+                trendChart && trendChart.resize();
+                severityChart && severityChart.resize();
+            });
+        });
+
+        onUnmounted(() => {
+            clearInterval(timer);
+            trendChart && trendChart.dispose();
+            severityChart && severityChart.dispose();
+        });
+
+        return {
+            currentPage, pageTitle, currentTime, loading,
+            stats, events, recentEvents, eventTotal, eventPage, eventFilter,
+            incidents, incidentTotal, incidentPage,
+            assets, assetTotal, assetPage, showAddAsset, newAsset,
+            runbooks, executions, executionTotal, executionPage, showOutputDialog, currentExecution,
+            logs, logTotal, logPage,
+            formatTime, handleMenuSelect,
+            loadEvents, loadIncidents, loadAssets, loadRunbooks, loadExecutions, loadLogs,
+            ackIncident, resolveIncident, addAsset, syncNetBox, generateSD,
+            executeRunbook, showExecutionOutput,
+        };
+    }
+});
+
+app.use(ElementPlus);
+app.mount('#app');
+</script>
+</body>
+</html>

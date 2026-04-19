@@ -1,0 +1,63 @@
+groups:
+  - name: node_alerts
+    rules:
+      - alert: InstanceDown
+        expr: up == 0
+        for: 1m
+        labels:
+          severity: critical
+          alert_class: availability
+        annotations:
+          summary: "Instance {{ $labels.instance }} is down"
+          description: "{{ $labels.device }} ({{ $labels.instance }}) has been down for more than 1 minute."
+
+      - alert: HighCPUUsage
+        expr: 100 - (avg by (instance, device) (rate(node_cpu_seconds_total{mode="idle"}[5m])) * 100) > 85
+        for: 5m
+        labels:
+          severity: warning
+          alert_class: resource
+        annotations:
+          summary: "High CPU usage on {{ $labels.device }}"
+          description: "CPU usage is above 85% for more than 5 minutes (current: {{ $value | printf \"%.1f\" }}%)."
+
+      - alert: HighMemoryUsage
+        expr: (1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes) * 100 > 90
+        for: 5m
+        labels:
+          severity: warning
+          alert_class: resource
+        annotations:
+          summary: "High memory usage on {{ $labels.device }}"
+          description: "Memory usage is above 90% for more than 5 minutes."
+
+      - alert: DiskSpaceLow
+        expr: (1 - node_filesystem_avail_bytes{fstype!~"tmpfs|overlay"} / node_filesystem_size_bytes) * 100 > 85
+        for: 10m
+        labels:
+          severity: warning
+          alert_class: resource
+        annotations:
+          summary: "Disk space low on {{ $labels.device }}"
+          description: "Disk usage is above 85% on {{ $labels.instance }}."
+
+      - alert: HighLoad
+        expr: node_load15 / count without(cpu, mode) (node_cpu_seconds_total{mode="idle"}) > 2
+        for: 10m
+        labels:
+          severity: warning
+          alert_class: resource
+        annotations:
+          summary: "High load average on {{ $labels.device }}"
+          description: "15-minute load average per CPU is above 2."
+
+  - name: service_alerts
+    rules:
+      - alert: ServiceDown
+        expr: absent(up{job="node-exporter"}) or up{job="node-exporter"} == 0
+        for: 2m
+        labels:
+          severity: critical
+          alert_class: service
+        annotations:
+          summary: "Node exporter service down on {{ $labels.device }}"

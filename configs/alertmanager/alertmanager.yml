@@ -1,0 +1,43 @@
+global:
+  resolve_timeout: 5m
+
+route:
+  receiver: 'ops-platform'
+  group_by: ['site', 'service', 'alertname']
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 4h
+  routes:
+    - receiver: 'ops-platform'
+      matchers:
+        - severity="critical"
+      group_wait: 10s
+      repeat_interval: 1h
+    - receiver: 'ops-platform'
+      matchers:
+        - severity="warning"
+
+inhibit_rules:
+  - source_matchers:
+      - severity="critical"
+      - alert_class="availability"
+    target_matchers:
+      - severity="warning"
+      - alert_class="resource"
+    equal: ['device']
+
+  - source_matchers:
+      - severity="critical"
+      - alert_class="service"
+    target_matchers:
+      - severity="warning"
+    equal: ['device']
+
+receivers:
+  - name: 'ops-platform'
+    webhook_configs:
+      - url: 'http://backend:8000/api/v1/webhook/alerts'
+        send_resolved: true
+        http_config:
+          headers:
+            X-Webhook-Secret: 'ops_platform_webhook_2026'
